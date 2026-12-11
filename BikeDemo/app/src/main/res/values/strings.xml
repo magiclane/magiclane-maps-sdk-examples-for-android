@@ -35,6 +35,7 @@
     <string name="routing_error">Routing calculation failed with error: %s</string>
     <string name="sdk_init_failed">SDK initialization failed: %s</string>
     <string name="current_position_not_available">Current position is not available</string>
+    <string name="see_locations">See locations</string>
     <string name="internet_required">This app requires Internet connection for searching and routing features. Please connect to the Internet.</string>
     <string name="location_services_required">This app requires location service to be enabled for searching and routing features. Please enable location service in device settings and restart the app.</string>
     <string name="location_permission_required">This app requires location permission. Please grant it in the app settings.</string>

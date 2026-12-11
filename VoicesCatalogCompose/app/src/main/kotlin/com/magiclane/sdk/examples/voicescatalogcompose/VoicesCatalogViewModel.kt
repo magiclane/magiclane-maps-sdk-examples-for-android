@@ -367,7 +367,7 @@ class VoicesCatalogViewModel(application: Application) : AndroidViewModel(applic
                 // completed voices are listed offline: an interrupted download belongs
                 // to the catalog tab until it finishes.
                 localItemsById[item.id] = item
-                if (item.isCompleted()) completed.add(item)
+                if (item.isCompleted) completed.add(item)
             }
 
             // The local list comes back in download order; the offline sections are
@@ -527,7 +527,7 @@ class VoicesCatalogViewModel(application: Application) : AndroidViewModel(applic
                 // basename match as readAppliedVoice), the voice itself as fallback.
                 val fileName = File(path).name
                 val item = localItemsById.values.firstOrNull { candidate ->
-                    candidate.isCompleted() && candidate.fileName?.let { File(it).name } == fileName
+                    candidate.isCompleted && candidate.fileName?.let { File(it).name } == fileName
                 }
                 persistVoiceSelection(
                     PREF_TYPE_HUMAN,
@@ -546,7 +546,10 @@ class VoicesCatalogViewModel(application: Application) : AndroidViewModel(applic
     // Must run on the SDK thread.
     private fun readAppliedVoice() {
         val voice = SdkSettings.voice
-        if (voice == null || voice.type == EVoiceType.Computer) {
+        // No voice file means no human voice applied. Checked before `type`: SDK builds
+        // up to 2.3.0 leave the type of that empty voice uninitialized (garbage value,
+        // EnumHelp.fromInt returns null and the non-null `type` getter throws).
+        if (voice == null || voice.filename.isNullOrEmpty() || voice.type == EVoiceType.Computer) {
             val code = voice?.language?.let { language ->
                 val lang = language.languageCode.orEmpty()
                 val region = language.regionCode.orEmpty()
@@ -564,7 +567,7 @@ class VoicesCatalogViewModel(application: Application) : AndroidViewModel(applic
 
         val appliedFile = voice.filename?.let { File(it).name }
         val applied = localItemsById.values.firstOrNull { item ->
-            item.isCompleted() && item.fileName?.let { File(it).name } == appliedFile
+            item.isCompleted && item.fileName?.let { File(it).name } == appliedFile
         }
         if (applied == null) {
             Util.postOnMain { applyTtsSelectionState(null) }
@@ -863,7 +866,7 @@ class VoicesCatalogViewModel(application: Application) : AndroidViewModel(applic
 
         SdkCall.execute {
             for (item in contentStore.getLocalContentList(EContentType.HumanVoice).orEmpty()) {
-                if (item.isCompleted()) continue
+                if (item.isCompleted) continue
                 localItemsById[item.id] = item
                 startDownload(item.id, item, autoResume = true)
             }
@@ -935,7 +938,7 @@ class VoicesCatalogViewModel(application: Application) : AndroidViewModel(applic
     fun formatSize(bytes: Long): String = Formatter.formatShortFileSize(getApplication(), bytes)
 
     private fun ContentStoreItem.toCatalogState(): CatalogItemState = when {
-        isCompleted() || status == EContentStoreItemStatus.Completed -> CatalogItemState.Completed
+        isCompleted || status == EContentStoreItemStatus.Completed -> CatalogItemState.Completed
         status == EContentStoreItemStatus.Paused -> CatalogItemState.Paused
         status == EContentStoreItemStatus.Unavailable -> CatalogItemState.Idle
         else -> CatalogItemState.Downloading

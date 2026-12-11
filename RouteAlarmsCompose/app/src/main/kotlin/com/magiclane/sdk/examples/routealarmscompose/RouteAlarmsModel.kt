@@ -242,7 +242,8 @@ class RouteAlarmsModel(application: Application) : AndroidViewModel(application)
     fun applyCameraFocus(mapState: GemMapState, x: Float) {
         mapState.postToMap { mapView ->
             val preferences = mapView.preferences?.followPositionPreferences ?: return@postToMap
-            preferences.cameraFocus = XyF(x, preferences.cameraFocus.y)
+            val focus = preferences.cameraFocus ?: return@postToMap
+            preferences.cameraFocus = XyF(x, focus.y)
         }
     }
 

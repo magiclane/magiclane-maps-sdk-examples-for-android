@@ -640,7 +640,8 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
         }
         SdkCall.execute {
             val preferences = mapView?.preferences?.followPositionPreferences ?: return@execute
-            preferences.cameraFocus = XyF(x, preferences.cameraFocus.y)
+            val focus = preferences.cameraFocus ?: return@execute
+            preferences.cameraFocus = XyF(x, focus.y)
         }
     }
 

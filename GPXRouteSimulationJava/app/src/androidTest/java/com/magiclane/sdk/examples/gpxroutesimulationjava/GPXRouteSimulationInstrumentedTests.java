@@ -146,7 +146,7 @@ public class GPXRouteSimulationInstrumentedTests {
                 if (track == null) return Unit.INSTANCE;
 
                 int result = routingService.calculateRoute(
-                        track, ERouteTransportMode.Bicycle, false, null, null, null, null);
+                        track, ERouteTransportMode.Bicycle, false, null, null, null, null, null);
                 Assert.assertFalse(GemError.getMessage(result), GemError.isError(result));
             } catch (IOException e) {
                 Assert.fail("IOException opening " + gpxAssetPath + ": " + e.getMessage());

@@ -455,7 +455,7 @@ class RangeFinderModel(application: Application) : AndroidViewModel(application)
             setRouteRanges(rangesList, 100)
 
             if (selectedTransportMode.value == ERouteTransportMode.Bicycle.value) {
-                avoidBikingHillFactor = (10f - hillsFactorSlider.value.value) / 10f
+                fitnessFactor = hillsFactorSlider.value.value / 10f
                 setBikeProfile(EnumHelp.fromInt(selectedBikeType.value), electricBikeProfile)
             }
 

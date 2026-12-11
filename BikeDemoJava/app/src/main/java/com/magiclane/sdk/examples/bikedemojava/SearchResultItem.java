@@ -17,8 +17,23 @@ public class SearchResultItem {
     private final String distance;
     private final String unit;
     private final Landmark landmark;
+    // The "<category> / See locations" row heading a category's results: tapping it shows them on the map.
+    private final boolean isCategoryLocations;
 
     public SearchResultItem(Bitmap bmp, String text, String subText, String distance, String unit, Landmark landmark) {
+        this(bmp, text, subText, distance, unit, landmark, false);
+    }
+
+    public SearchResultItem(
+        Bitmap bmp,
+        String text,
+        String subText,
+        String distance,
+        String unit,
+        Landmark landmark,
+        boolean isCategoryLocations
+    ) {
+        this.isCategoryLocations = isCategoryLocations;
         this.bmp = bmp;
         this.text = text;
         this.subText = subText;
@@ -49,5 +64,9 @@ public class SearchResultItem {
 
     public Landmark getLandmark() {
         return landmark;
+    }
+
+    public boolean isCategoryLocations() {
+        return isCategoryLocations;
     }
 }

@@ -26,6 +26,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isInvisible
@@ -36,6 +37,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.test.espresso.idling.CountingIdlingResource
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.search.SearchView
 import com.magiclane.sdk.core.EUnitSystem
 import com.magiclane.sdk.core.ErrorCode
 import com.magiclane.sdk.core.GemError
@@ -44,12 +46,14 @@ import com.magiclane.sdk.core.ImageDatabase
 import com.magiclane.sdk.core.Parameter
 import com.magiclane.sdk.core.ProgressListener
 import com.magiclane.sdk.core.Rect
+import com.magiclane.sdk.core.RectangleGeographicArea
 import com.magiclane.sdk.core.Rgba
 import com.magiclane.sdk.core.SdkSettings
 import com.magiclane.sdk.core.SoundPlayingListener
 import com.magiclane.sdk.core.SoundPlayingPreferences
 import com.magiclane.sdk.core.SoundPlayingService
 import com.magiclane.sdk.core.Time
+import com.magiclane.sdk.core.Xy
 import com.magiclane.sdk.core.XyF
 import com.magiclane.sdk.d3scene.Animation
 import com.magiclane.sdk.d3scene.EAnimation
@@ -117,6 +121,10 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
     private var reference: Coordinates? = null
     private var categoryIconSize = 0
 
+    // True while the user browses the places of a suggested search or of a category in the locations
+    // panel, also while one of them is open in the calculate-route panel (closing it comes back to the list).
+    private var isBrowsingLocations = false
+
     private var routesList = ArrayList<Route>()
     private var navigationStatus = ENavigationStatus.Running
     private var lastTurnImageId: Long = Long.MAX_VALUE
@@ -137,6 +145,7 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
 
     private val viewModel: MainActivityViewModel by viewModels()
     private val searchAdapter = SearchAdapter()
+    private val locationsAdapter = SearchAdapter()
     private val categoryAdapter = CategoryAdapter()
     private val navigationService = NavigationService()
     private val searchService = SearchService()
@@ -155,6 +164,14 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
         private const val ANIMATION_DURATION_MS = 900
         private const val HIGHLIGHT_ALPHA = 0.75
         private const val HIGHLIGHT_IMAGE_SIZE = 6.0
+
+        // A highlight with a lower id is drawn over those with higher ids: the pin over the chosen place's icon.
+        private const val HIGHLIGHT_ID_PIN = 0
+        private const val HIGHLIGHT_ID_PLACE = 1
+
+        // Smallest span, in degrees (about 500 m), of the area the map fits the locations into, so a single
+        // place or places close together are not shown at the closest zoom.
+        private const val MIN_LOCATIONS_SPAN_DEG = 0.005
 
         // Fraction of total screen width occupied by left-side panels in landscape.
         private const val ROUTE_PANEL_LANDSCAPE_RATIO = 0.45f
@@ -418,6 +435,13 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
                     searchService.preferences.searchAddressesEnabled = true
                 }
 
+                // Suggested searches come among the results: the category typed ("pharmacy", "pharmacy near me",
+                // "pharmacy <town>"), the store chains of it or of the brand typed ("Dr. Max"), the brand in the
+                // user's country ("Kaufland Romania"). The GPS position, apart from the reference point, gives the
+                // user's town and country.
+                searchService.preferences.searchSuggestionsEnabled = true
+                searchService.preferences.userPosition = PositionService.position?.takeIf { it.isValid() }?.coordinates
+
                 searchService.searchByFilter(
                     textFilter = filter,
                     reference = reference,
@@ -438,8 +462,8 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
         }
     }
 
-    // Selects a category chip and runs an around-position search restricted to it. Tapping the
-    // already-selected chip is a no-op.
+    // Selects a category chip and runs an around-position search restricted to it. Its places are listed under a
+    // "<category> / See locations" row that shows them all on the map. Tapping the already-selected chip is a no-op.
     private fun selectCategory(index: Int) {
         if (activeCategoryIndex == index) return
         activeCategoryIndex = index
@@ -471,7 +495,9 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
                             GemError.Cancel -> return@searchAroundPosition
                             GemError.NoError -> {
                                 SdkCall.execute {
-                                    viewModel.searchResultListLivedata.postValue(buildSearchItems(results))
+                                    val items = buildSearchItems(results)
+                                    if (items.isNotEmpty()) items.add(0, categoryLocationsItem(cat.name))
+                                    viewModel.searchResultListLivedata.postValue(items)
                                 }
                             }
                             else -> viewModel.searchResultListLivedata.postValue(mutableListOf())
@@ -482,29 +508,225 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
         }
     }
 
-    // Uses the current GPS position as the reference for searches and distance display when valid.
+    // The reference for searches and distance display is where the user is on the map: the position
+    // while the map follows it, the centre of the visible map once the user has moved the map away.
+    // The GPS position when the map is not available.
     private fun setSearchReferencePoint() {
+        val mapView = binding.gemSurfaceView.mapView
+        if (mapView != null && !mapView.isFollowingPosition()) {
+            val viewport = mapView.viewport
+            val center = viewport?.let { mapView.transformScreenToWgs(Xy(it.width / 2, it.height / 2)) }
+            if (center != null) {
+                reference = center
+                return
+            }
+        }
         val position = PositionService.position
         if (position?.isValid() == true) {
             reference = position.coordinates
         }
     }
 
-    // Maps SDK landmarks to list items, computing the distance from the reference point.
-    private fun buildSearchItems(landmarks: ArrayList<Landmark>): MutableList<SearchResultItem> =
-        landmarks.map { landmark ->
-            val meters = reference?.let { landmark.coordinates?.getDistance(it)?.toInt() } ?: 0
-            val dist = GemUtil.getDistText(meters, EUnitSystem.Metric, true)
-            val details = GemUtil.pairFormatLandmarkDetails(landmark, true)
-            SearchResultItem(
-                bmp = landmark.image?.asBitmap(searchIconSize, searchIconSize),
-                text = details.first,
-                subText = details.second,
-                distance = dist.first,
-                unit = dist.second,
+    // Runs a suggested search the user tapped and lists its places in the locations panel over the map. The
+    // suggestion's name goes into the search field, as a category chip's does.
+    private fun searchSuggestion(item: SearchResultItem) {
+        searchJob?.cancel()
+        if (isSearching.compareAndSet(true, false)) {
+            SdkCall.postAsync { searchService.cancelSearch() }
+        }
+
+        val name = item.text ?: ""
+        isProgrammaticQuery = true
+        binding.mapSearchView.editText.setText(name)
+        binding.mapSearchView.editText.setSelection(name.length)
+        searchFilter = name
+        isProgrammaticQuery = false
+        binding.searchProgressBar.isInvisible = false
+        openLocationsPanel(name)
+
+        SdkCall.postAsync {
+            val origin = suggestionDistanceOrigin(item.landmark)
+            isSearching.set(true)
+            val error = searchService.searchSuggestion(
+                suggestion = item.landmark,
+                reference = reference,
+                onCompleted = { results, errorCode, _ ->
+                    isSearching.set(false)
+                    when (errorCode) {
+                        GemError.Cancel -> return@searchSuggestion
+                        GemError.NoError -> {
+                            SdkCall.execute {
+                                viewModel.searchResultListLivedata.postValue(buildSearchItems(results, origin))
+                            }
+                        }
+                        else -> viewModel.searchResultListLivedata.postValue(mutableListOf())
+                    }
+                },
+            )
+            if (error != GemError.NoError) {
+                isSearching.set(false)
+                viewModel.searchResultListLivedata.postValue(mutableListOf())
+            }
+        }
+    }
+
+    // Where the distances of a suggestion's places are counted from: the user's position for the suggestions
+    // made around the user (near me, the user's town, the user's country, a chain's stores near the user), the
+    // reference point for the others.
+    private fun suggestionDistanceOrigin(suggestion: Landmark): Coordinates? {
+        val aroundUser = SearchService.isSuggestionAroundUser(suggestion)
+        val position = PositionService.position
+        return if (aroundUser && position?.isValid() == true) position.coordinates else reference
+    }
+
+    // The row heading a category's results: the search icon, the category's name, "See locations", no distance.
+    // Its landmark is only a placeholder. Must be called from an SDK thread.
+    private fun categoryLocationsItem(categoryName: String) = SearchResultItem(
+        bmp = ContextCompat.getDrawable(this, R.drawable.ic_search_24)?.toBitmap(searchIconSize, searchIconSize),
+        text = categoryName,
+        subText = getString(R.string.see_locations),
+        landmark = Landmark(),
+        isCategoryLocations = true,
+    )
+
+    // Maps SDK landmarks to list items, computing the distance from [origin] (the reference point by default).
+    // A suggested search is a row of its own: the search icon, its name, "See locations", no distance.
+    private fun buildSearchItems(
+        landmarks: ArrayList<Landmark>,
+        origin: Coordinates? = reference,
+    ): MutableList<SearchResultItem> = landmarks.map { landmark ->
+        if (SearchService.isSearchSuggestion(landmark)) {
+            return@map SearchResultItem(
+                bmp = ContextCompat.getDrawable(
+                    this,
+                    R.drawable.ic_search_24,
+                )?.toBitmap(searchIconSize, searchIconSize),
+                text = landmark.name,
+                subText = getString(R.string.see_locations),
                 landmark = landmark,
             )
-        }.toMutableList()
+        }
+        val meters = origin?.let { landmark.coordinates?.getDistance(it)?.toInt() } ?: 0
+        val dist = GemUtil.getDistText(meters, EUnitSystem.Metric, true)
+        val details = GemUtil.pairFormatLandmarkDetails(landmark, true)
+        SearchResultItem(
+            bmp = landmark.image?.asBitmap(searchIconSize, searchIconSize),
+            text = details.first,
+            subText = details.second,
+            distance = dist.first,
+            unit = dist.second,
+            landmark = landmark,
+        )
+    }.toMutableList()
+
+    //endregion
+
+    //region Locations panel
+
+    // Shows the locations panel over the map, titled [title], waiting for the places of a suggested search or
+    // of a category, which arrive through searchResultListLivedata. The map shows them in the space the panel
+    // leaves free: above it in portrait, to its right in landscape.
+    private fun openLocationsPanel(title: String) {
+        isBrowsingLocations = true
+        binding.mapSearchView.hide()
+        if (binding.calculateRoutePanel.root.isVisible) {
+            binding.calculateRoutePanel.root.visibility = View.GONE
+        }
+        deactivateHighlights()
+
+        binding.locationsPanel.apply {
+            this.title.text = title
+            locationsAdapter.submitList(emptyList())
+            progressBar.isInvisible = false
+            noResults.isVisible = false
+            root.visibility = View.VISIBLE
+            root.post { onLocationsPanelLaidOut() }
+        }
+    }
+
+    private fun onLocationsPanelLaidOut() {
+        bottomDialogHeight = binding.locationsPanel.root.height
+        updateFollowGpsButtonMargins(isAnyPanelVisible())
+        updateFocusViewport()
+    }
+
+    // Lists [items] in the locations panel and shows them on the map.
+    private fun showLocations(items: List<SearchResultItem>) {
+        binding.locationsPanel.apply {
+            locationsAdapter.submitList(items) { locationsList.scrollToPosition(0) }
+            progressBar.isInvisible = true
+            noResults.isVisible = items.isEmpty()
+            // After the panel's layout, so the free part of the map is known.
+            root.post {
+                if (isBrowsingLocations && root.isVisible) showLocationsOnMap(items, fitMap = true)
+            }
+        }
+    }
+
+    // Brings the list back after one of its places was closed. With [fitMap] the map shows all the places
+    // again; without it the map stays where the user moved it.
+    private fun showLocationsPanelAgain(fitMap: Boolean) {
+        binding.locationsPanel.root.apply {
+            visibility = View.VISIBLE
+            post {
+                onLocationsPanelLaidOut()
+                if (isBrowsingLocations && isVisible) showLocationsOnMap(locationsAdapter.currentList, fitMap)
+            }
+        }
+    }
+
+    // Ends browsing the locations: hides the panel and takes its places off the map. A search still running
+    // goes on and lists its results in the search view.
+    private fun closeLocationsPanel() {
+        isBrowsingLocations = false
+        locationsAdapter.submitList(emptyList())
+        dismissPanel(binding.locationsPanel.root)
+        deactivateHighlights()
+    }
+
+    // Shows the places of [items] on the map with their own icons, those of the list, and, with [fitMap], fits
+    // them all into the part of the map the panels leave free.
+    private fun showLocationsOnMap(items: List<SearchResultItem>, fitMap: Boolean) {
+        val freeRect = getFreeScreenRect()
+        SdkCall.execute {
+            val mapView = binding.gemSurfaceView.mapView ?: return@execute
+            mapView.deactivateAllHighlights()
+
+            val landmarks = ArrayList<Landmark>()
+            var minLat = Double.MAX_VALUE
+            var maxLat = -Double.MAX_VALUE
+            var minLon = Double.MAX_VALUE
+            var maxLon = -Double.MAX_VALUE
+            for (item in items) {
+                val coordinates = item.landmark.coordinates ?: continue
+                landmarks.add(item.landmark)
+                minLat = minOf(minLat, coordinates.latitude)
+                maxLat = maxOf(maxLat, coordinates.latitude)
+                minLon = minOf(minLon, coordinates.longitude)
+                maxLon = maxOf(maxLon, coordinates.longitude)
+            }
+            if (landmarks.isEmpty()) return@execute
+
+            mapView.activateHighlightLandmarks(
+                landmarks,
+                HighlightRenderSettings(EHighlightOptions.ShowLandmark.value or EHighlightOptions.Overlap.value).apply {
+                    imageSize = HIGHLIGHT_IMAGE_SIZE
+                },
+            )
+
+            if (!fitMap) return@execute
+
+            // Widen a too small area (a single place, places next to each other) around its centre.
+            val latPad = ((MIN_LOCATIONS_SPAN_DEG - (maxLat - minLat)) / 2).coerceAtLeast(0.0)
+            val lonPad = ((MIN_LOCATIONS_SPAN_DEG - (maxLon - minLon)) / 2).coerceAtLeast(0.0)
+            mapView.centerOnRectArea(
+                RectangleGeographicArea(minLat - latPad, maxLat + latPad, minLon - lonPad, maxLon + lonPad),
+                zoomLevel = -1,
+                viewRc = freeRect,
+                animation = Animation(EAnimation.Linear, ANIMATION_DURATION_MS),
+            )
+        }
+    }
 
     //endregion
 
@@ -553,38 +775,33 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
 
         // Defines an action that should be done when the world map is ready (Updated/ loaded).
         searchAdapter.setOnViewHolderClickListener { item ->
+            // A category's "See locations" row shows its places, those listed under it, on the map.
+            if (item.isCategoryLocations) {
+                openLocationsPanel(item.text.orEmpty())
+                showLocations(searchAdapter.currentList.filterNot { it.isCategoryLocations })
+                return@setOnViewHolderClickListener
+            }
+
+            // A suggested search lists its places; a place is a destination.
+            if (SdkCall.execute { SearchService.isSearchSuggestion(item.landmark) } == true) {
+                searchSuggestion(item)
+                return@setOnViewHolderClickListener
+            }
+
             val itemHasValidCoordinates = SdkCall.execute { item.landmark.coordinates != null } ?: false
             if (!itemHasValidCoordinates) {
                 return@setOnViewHolderClickListener
             }
 
             binding.mapSearchView.hide()
-            viewModel.destination = item.landmark
+            SdkCall.execute { presentLandmarkForRouting(item.landmark) }
+        }
 
-            SdkCall.execute {
-                showCalculateRouteDialog(
-                    item.text ?: "",
-                    item.subText ?: "",
-                    onCalculateRoute = {
-                        SdkCall.execute {
-                            val position = PositionService.position
-                            if ((position != null) && position.isValid()) {
-                                val departure =
-                                    Landmark(getString(R.string.my_position), position.latitude, position.longitude)
-                                val destination = item.landmark
-                                calculateRoute(departure, destination)
-                            } else {
-                                runOnUiThread { showDialog(getString(R.string.current_position_not_available)) }
-                            }
-                        }
-                    },
-                    onViewCreated = {
-                        highlightLandmarkOnMap(viewModel.destination!!)
-                    },
-                    onViewClosed = {
-                        deactivateHighlights()
-                    },
-                )
+        // A place of the locations panel is a destination; closing it comes back to the list.
+        locationsAdapter.setOnViewHolderClickListener { item ->
+            val itemHasValidCoordinates = SdkCall.execute { item.landmark.coordinates != null } ?: false
+            if (itemHasValidCoordinates) {
+                SdkCall.execute { presentLandmarkForRouting(item.landmark) }
             }
         }
 
@@ -599,6 +816,13 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
         }
 
         binding.mapSearchView.setupWithSearchBar(binding.mapSearchBar)
+
+        // Opening the search again ends browsing the locations: what is typed now is listed in the search view.
+        binding.mapSearchView.addTransitionListener { _, _, newState ->
+            if (newState == SearchView.TransitionState.SHOWING && isBrowsingLocations) {
+                closeLocationsPanel()
+            }
+        }
 
         binding.mapSearchView.editText.addTextChangedListener {
             // Ignore edits we make programmatically (e.g. writing a category name into the field).
@@ -642,6 +866,12 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
             layoutManager = LinearLayoutManager(this@MainActivity)
         }
 
+        binding.locationsPanel.locationsList.apply {
+            adapter = locationsAdapter
+            layoutManager = LinearLayoutManager(this@MainActivity)
+        }
+        binding.locationsPanel.closeButton.setOnClickListener { closeLocationsPanel() }
+
         binding.categoriesView.apply {
             adapter = categoryAdapter
             layoutManager = LinearLayoutManager(this@MainActivity, LinearLayoutManager.HORIZONTAL, false)
@@ -654,6 +884,11 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
             binding.searchProgressBar.isInvisible = true
             binding.noResultsTextView.isVisible =
                 it.isEmpty() && (searchFilter.isNotBlank() || activeCategoryIndex != CategoryAdapter.NO_CATEGORY)
+
+            // The places of a suggestion or of a category also go into the locations panel and onto the map.
+            if (isBrowsingLocations) {
+                showLocations(it)
+            }
         }
 
         viewModel.categoriesLivedata.observe(this) { items ->
@@ -694,8 +929,14 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
             }
 
             if (binding.calculateRoutePanel.root.isVisible) {
-                dismissPanel(binding.calculateRoutePanel.root)
-                deactivateHighlights()
+                // As the close button does: back to the locations list when the place came from it.
+                binding.calculateRoutePanel.closeButton.performClick()
+                return@addCallback
+            }
+
+            if (binding.locationsPanel.root.isVisible) {
+                closeLocationsPanel()
+                binding.mapSearchView.show()
                 return@addCallback
             }
 
@@ -759,6 +1000,10 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
             updateFollowGpsButtonMargins(isAnyPanelVisible())
             applyCameraFocus()
             updateFocusViewport()
+            // The free part of the map changed shape: fit the locations into it again.
+            if (isBrowsingLocations && binding.locationsPanel.root.isVisible) {
+                showLocationsPanelAgain(fitMap = true)
+            }
         }
     }
 
@@ -771,6 +1016,7 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
         // margins that were live at clone time (i.e. before window insets were dispatched — all
         // zeros). Save visibilities and inset-adjusted margins now and restore them afterwards.
         val calcVis = binding.calculateRoutePanel.root.visibility
+        val locationsVis = binding.locationsPanel.root.visibility
         val navVis = binding.startNavigationPanel.root.visibility
         val fabVis = binding.followGpsButton.visibility
         val topPanelVis = binding.topPanel.visibility
@@ -798,7 +1044,7 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
 
                 // Route panels: pin to full left-side height below the app bar.
                 // constrainHeight(0) = MATCH_CONSTRAINT, which requires both TOP and BOTTOM edges.
-                for (panelId in listOf(R.id.calculate_route_panel, R.id.start_navigation_panel)) {
+                for (panelId in listOf(R.id.calculate_route_panel, R.id.start_navigation_panel, R.id.locations_panel)) {
                     constrainWidth(panelId, routePanelWidth)
                     constrainHeight(panelId, 0)
                     connect(panelId, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, 0)
@@ -806,6 +1052,10 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
                     connect(panelId, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM, 0)
                     clear(panelId, ConstraintSet.END)
                 }
+                // The locations panel is a fixed part of the screen in portrait; here it takes the whole side.
+                // A percent below 1 would keep the portrait height, whatever the default.
+                constrainPercentHeight(R.id.locations_panel, 1f)
+                constrainDefaultHeight(R.id.locations_panel, ConstraintSet.MATCH_CONSTRAINT_SPREAD)
                 // Navigation panels: keep their fixed portrait heights, left-aligned at 40% width.
                 for (panelId in listOf(R.id.top_panel, R.id.bottom_panel)) {
                     constrainWidth(panelId, navPanelWidth)
@@ -819,6 +1069,7 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
         }.applyTo(binding.mapRoot)
 
         binding.calculateRoutePanel.root.visibility = calcVis
+        binding.locationsPanel.root.visibility = locationsVis
         binding.startNavigationPanel.root.visibility = navVis
         binding.followGpsButton.visibility = fabVis
         binding.topPanel.visibility = topPanelVis
@@ -863,7 +1114,8 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
     //region Map focus & camera
 
     private fun isAnyPanelVisible(): Boolean =
-        binding.calculateRoutePanel.root.isVisible || binding.startNavigationPanel.root.isVisible
+        binding.calculateRoutePanel.root.isVisible || binding.startNavigationPanel.root.isVisible ||
+            binding.locationsPanel.root.isVisible
 
     /**
      * Hides [panel], resets the stored dialog height, and refreshes the GPS-button margins and
@@ -914,6 +1166,7 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
                 if (binding.topPanel.isVisible) binding.topPanel.right else 0,
                 if (binding.calculateRoutePanel.root.isVisible) binding.calculateRoutePanel.root.right else 0,
                 if (binding.startNavigationPanel.root.isVisible) binding.startNavigationPanel.root.right else 0,
+                if (binding.locationsPanel.root.isVisible) binding.locationsPanel.root.right else 0,
                 insets?.left ?: 0,
             )
             val top = insets?.top ?: 0
@@ -932,6 +1185,7 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
                 if (binding.bottomPanel.isVisible) binding.bottomPanel.top else h,
                 if (binding.calculateRoutePanel.root.isVisible) binding.calculateRoutePanel.root.top else h,
                 if (binding.startNavigationPanel.root.isVisible) binding.startNavigationPanel.root.top else h,
+                if (binding.locationsPanel.root.isVisible) binding.locationsPanel.root.top else h,
                 h - (insets?.bottom ?: 0),
             ).coerceAtLeast(top)
             Rect(left, top, right, bottom)
@@ -946,7 +1200,12 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
 
             mapView.deactivateAllHighlights()
 
-            landmark.image = ImageDatabase().getImageById(SdkImages.Core.Search_Results_Pin.value)
+            // The chosen place shows with its own icon and name, and a pin over it, so the pin always marks
+            // something even where the map does not draw the place. The pin is a copy without a name: the
+            // landmark keeps its icon for the locations list.
+            val pin = Landmark().also { it.assign(landmark) }
+            pin.name = ""
+            pin.image = ImageDatabase().getImageById(SdkImages.Core.Search_Results_Pin.value)
 
             val contour = landmark.getContourGeographicArea()
             val highlightSettings: HighlightRenderSettings
@@ -986,7 +1245,14 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
                 }
             }
 
-            mapView.activateHighlightLandmarks(landmark, highlightSettings)
+            mapView.activateHighlightLandmarks(landmark, highlightSettings, HIGHLIGHT_ID_PLACE)
+            mapView.activateHighlightLandmarks(
+                pin,
+                HighlightRenderSettings(EHighlightOptions.ShowLandmark.value or EHighlightOptions.Overlap.value).apply {
+                    imageSize = HIGHLIGHT_IMAGE_SIZE
+                },
+                HIGHLIGHT_ID_PIN,
+            )
         }
     }
 
@@ -1024,6 +1290,8 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
                     (binding.calculateRoutePanel.root.right - binding.gemSurfaceView.left).coerceAtLeast(leftSysInset)
                 binding.startNavigationPanel.root.isVisible ->
                     (binding.startNavigationPanel.root.right - binding.gemSurfaceView.left).coerceAtLeast(leftSysInset)
+                binding.locationsPanel.root.isVisible ->
+                    (binding.locationsPanel.root.right - binding.gemSurfaceView.left).coerceAtLeast(leftSysInset)
                 else -> leftSysInset
             }
             right = (mapWidth - rightSysInset).coerceAtLeast(left + 1)
@@ -1036,6 +1304,8 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
                     binding.calculateRoutePanel.root.top - binding.gemSurfaceView.top
                 binding.startNavigationPanel.root.isVisible ->
                     binding.startNavigationPanel.root.top - binding.gemSurfaceView.top
+                binding.locationsPanel.root.isVisible ->
+                    binding.locationsPanel.root.top - binding.gemSurfaceView.top
                 else -> mapHeight
             }
             bottom = bottomLimitRaw.coerceIn(topLimit + 1, mapHeight)
@@ -1331,6 +1601,10 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
                     if (calculateRoutePanel.root.isVisible) {
                         calculateRoutePanel.root.visibility = View.GONE
                         deactivateHighlights()
+                        // A place of the locations list: the list comes back, its places stay where the user is.
+                        if (isBrowsingLocations) {
+                            showLocationsPanelAgain(fitMap = false)
+                        }
                     }
                     mapRoot.post { updateFocusViewport() }
                 }
@@ -1412,6 +1686,11 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
             details.first,
             details.second,
             onCalculateRoute = {
+                // Routing to the place ends browsing the locations.
+                if (isBrowsingLocations) {
+                    isBrowsingLocations = false
+                    locationsAdapter.submitList(emptyList())
+                }
                 SdkCall.execute {
                     val position = PositionService.position
                     if ((position != null) && position.isValid()) {
@@ -1428,6 +1707,9 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
             },
             onViewClosed = {
                 deactivateHighlights()
+                if (isBrowsingLocations) {
+                    showLocationsPanelAgain(fitMap = true)
+                }
             },
         )
     }
@@ -1498,9 +1780,12 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
 
                 buttonCalculateRoute.setOnClickListener {
                     dismissPanel(root)
-                    onViewClosed?.invoke()
                     onCalculateRoute()
+                    onViewClosed?.invoke()
                 }
+
+                // The place takes the locations panel's place; closing it brings the list back.
+                this@MainActivity.binding.locationsPanel.root.visibility = View.GONE
 
                 // Show the panel
                 root.visibility = View.VISIBLE

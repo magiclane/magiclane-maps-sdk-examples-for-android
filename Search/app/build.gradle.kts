@@ -25,6 +25,8 @@ dependencies {
     implementation(shared.androidx.core.ktx)
     implementation(shared.androidx.activity.ktx)
     implementation(shared.androidx.lifecycle.viewmodel.ktx)
+    implementation(shared.androidx.lifecycle.livedata.ktx)
+    implementation(shared.jetbrains.kotlinx.coroutines.android)
     implementation(shared.androidx.appcompat)
     implementation(shared.androidx.recyclerview)
     implementation(shared.material)

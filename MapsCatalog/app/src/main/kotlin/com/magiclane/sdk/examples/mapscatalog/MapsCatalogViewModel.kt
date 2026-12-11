@@ -367,13 +367,13 @@ class MapsCatalogViewModel(application: Application) : AndroidViewModel(applicat
             for (item in items) localItemsById[item.id] = item
 
             val groups = LinkedHashMap<String, MutableList<ContentStoreItem>>()
-            for (item in items.filter { it.isCompleted() }) {
+            for (item in items.filter { it.isCompleted }) {
                 val code = item.countryCodes?.firstOrNull() ?: continue
                 groups.getOrPut(code) { mutableListOf() }.add(item)
             }
 
             val countries = groups.map { (code, groupItems) -> toCountryUi(code, groupItems) }
-            val completedIds = items.filter { it.isCompleted() }.map { it.id }
+            val completedIds = items.filter { it.isCompleted }.map { it.id }
             val version = versionText(mapDetails.mapVersion)
             val updateVersion = readAvailableUpdateVersion(items)
 
@@ -990,7 +990,7 @@ class MapsCatalogViewModel(application: Application) : AndroidViewModel(applicat
 
         SdkCall.execute {
             for (item in contentStore.getLocalContentList(EContentType.RoadMap).orEmpty()) {
-                if (item.isCompleted()) continue
+                if (item.isCompleted) continue
                 localItemsById[item.id] = item
                 startDownload(item.id, item, autoResume = true)
             }
@@ -1049,7 +1049,7 @@ class MapsCatalogViewModel(application: Application) : AndroidViewModel(applicat
     fun formatSize(bytes: Long): String = Formatter.formatShortFileSize(getApplication(), bytes)
 
     private fun ContentStoreItem.toCatalogState(): CatalogItemState = when {
-        isCompleted() || status == EContentStoreItemStatus.Completed -> CatalogItemState.Completed
+        isCompleted || status == EContentStoreItemStatus.Completed -> CatalogItemState.Completed
         status == EContentStoreItemStatus.Paused -> CatalogItemState.Paused
         status == EContentStoreItemStatus.Unavailable -> CatalogItemState.Idle
         else -> CatalogItemState.Downloading

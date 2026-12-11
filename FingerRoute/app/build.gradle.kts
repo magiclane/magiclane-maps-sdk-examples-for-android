@@ -25,6 +25,7 @@ dependencies {
 
     implementation(shared.androidx.core.ktx)
     implementation(shared.androidx.appcompat)
+    implementation(shared.jetbrains.kotlinx.coroutines.android)
     implementation(shared.androidx.constraintlayout)
     implementation(shared.androidx.navigation.fragment.ktx)
     implementation(shared.androidx.navigation.ui.ktx)

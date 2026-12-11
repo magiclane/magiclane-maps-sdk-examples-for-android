@@ -10,7 +10,6 @@ package com.magiclane.sdk.examples.searchcompose
 import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,8 +38,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Light status-bar icons on the purple toolbar background.
-        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        // Dark status-bar icons over the light search bar.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         // Released once the SDK reports its map data ready (see SearchApp).

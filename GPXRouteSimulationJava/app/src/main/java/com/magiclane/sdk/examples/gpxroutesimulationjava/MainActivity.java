@@ -374,7 +374,7 @@ public class MainActivity extends AppCompatActivity
                 if (track == null) return Unit.INSTANCE;
 
                 int error = routingService.calculateRoute(
-                        track, ERouteTransportMode.Bicycle, false, null, null, null, null);
+                        track, ERouteTransportMode.Bicycle, false, null, null, null, null, null);
                 if (error != GemError.NoError) {
                     Util.INSTANCE.postOnMain(() -> showDialog(
                             getString(R.string.routing_error,

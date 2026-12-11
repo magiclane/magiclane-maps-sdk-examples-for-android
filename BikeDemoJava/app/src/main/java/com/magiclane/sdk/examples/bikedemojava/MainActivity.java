@@ -13,6 +13,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.drawable.Drawable;
 import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -31,6 +32,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.constraintlayout.widget.ConstraintSet;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.drawable.DrawableKt;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
@@ -39,6 +41,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.test.espresso.idling.CountingIdlingResource;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.search.SearchView;
 import com.magiclane.sdk.places.EAddressField;
 import com.magiclane.sdk.core.EUnitSystem;
 import com.magiclane.sdk.core.GemError;
@@ -47,6 +50,7 @@ import com.magiclane.sdk.core.ImageDatabase;
 import com.magiclane.sdk.core.Parameter;
 import com.magiclane.sdk.core.ProgressListener;
 import com.magiclane.sdk.core.Rect;
+import com.magiclane.sdk.core.RectangleGeographicArea;
 import com.magiclane.sdk.core.Rgba;
 import com.magiclane.sdk.core.SdkSettings;
 import com.magiclane.sdk.core.SoundPlayingListener;
@@ -82,6 +86,7 @@ import com.magiclane.sdk.sensordatasource.PositionListener;
 import com.magiclane.sdk.sensordatasource.PositionService;
 import com.magiclane.sdk.sensordatasource.enums.EDataType;
 import com.magiclane.sdk.util.GemCall;
+import com.magiclane.sdk.core.Xy;
 import com.magiclane.sdk.core.XyF;
 import com.magiclane.sdk.util.GemUtil;
 import com.magiclane.sdk.util.GemUtilImages;
@@ -112,6 +117,18 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
     private Coordinates reference = null;
     private int categoryIconSize = 0;
 
+    // True while the user browses the places of a suggested search or of a category in the locations
+    // panel, also while one of them is open in the calculate-route panel (closing it comes back to the list).
+    private boolean isBrowsingLocations = false;
+
+    // Smallest span, in degrees (about 500 m), of the area the map fits the locations into, so a single
+    // place or places close together are not shown at the closest zoom.
+    private static final double MIN_LOCATIONS_SPAN_DEG = 0.005;
+
+    // A highlight with a lower id is drawn over those with higher ids: the pin over the chosen place's icon.
+    private static final int HIGHLIGHT_ID_PIN = 0;
+    private static final int HIGHLIGHT_ID_PLACE = 1;
+
     private ArrayList<Route> routesList = new ArrayList<>();
     private int topInset = 0;
     private int leftInset = 0;
@@ -133,6 +150,7 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
     private ConstraintSet portraitConstraintSet;
 
     private final SearchAdapter searchAdapter = new SearchAdapter();
+    private final SearchAdapter locationsAdapter = new SearchAdapter();
     private final CategoryAdapter categoryAdapter = new CategoryAdapter();
     private MainActivityViewModel viewModel;
     private final NavigationService navigationService = new NavigationService();
@@ -480,35 +498,45 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
         inflate = (int) getResources().getDimension(R.dimen.padding_40);
 
         searchAdapter.setOnViewHolderClickListener(item -> {
+            // A category's "See locations" row shows its places, those listed under it, on the map.
+            if (item.isCategoryLocations()) {
+                List<SearchResultItem> places = new ArrayList<>();
+                for (SearchResultItem listed : searchAdapter.getCurrentList()) {
+                    if (!listed.isCategoryLocations()) places.add(listed);
+                }
+                openLocationsPanel(item.getText() != null ? item.getText() : "");
+                showLocations(places);
+                return;
+            }
+
+            // A suggested search lists its places; a place is a destination.
+            Boolean isSuggestion = GemCall.INSTANCE.execute(() -> SearchService.Companion.isSearchSuggestion(item.getLandmark()));
+            if (isSuggestion != null && isSuggestion) {
+                searchSuggestion(item);
+                return;
+            }
+
             Boolean itemHasValidCoordinates = GemCall.INSTANCE.execute(() -> item.getLandmark().getCoordinates() != null);
             if (itemHasValidCoordinates == null || !itemHasValidCoordinates) {
                 return;
             }
 
             binding.mapSearchView.hide();
-            viewModel.destination = item.getLandmark();
-
             GemCall.INSTANCE.execute(() -> {
-                showCalculateRouteDialog(
-                    item.getText() != null ? item.getText() : "",
-                    item.getSubText() != null ? item.getSubText() : "",
-                    () -> GemCall.INSTANCE.execute(() -> {
-                        PositionData position = PositionService.INSTANCE.getPosition();
-                        if ((position != null) && position.isValid()) {
-                            Landmark departure = new Landmark(getString(R.string.my_position), position.getLatitude(), position.getLongitude());
-                            Landmark destination = item.getLandmark();
-                            calculateRoute(departure, destination);
-                        } else {
-                            runOnUiThread(() -> showDialog(getString(R.string.current_position_not_available)));
-                        }
-
-                        return null;
-                    }),
-                    () -> highlightLandmarkOnMap(viewModel.destination),
-                    this::deactivateHighlights
-                );
+                presentLandmarkForRouting(item.getLandmark());
                 return null;
             });
+        });
+
+        // A place of the locations panel is a destination; closing it comes back to the list.
+        locationsAdapter.setOnViewHolderClickListener(item -> {
+            Boolean itemHasValidCoordinates = GemCall.INSTANCE.execute(() -> item.getLandmark().getCoordinates() != null);
+            if (itemHasValidCoordinates != null && itemHasValidCoordinates) {
+                GemCall.INSTANCE.execute(() -> {
+                    presentLandmarkForRouting(item.getLandmark());
+                    return null;
+                });
+            }
         });
 
         EspressoIdlingResource.decrement();
@@ -522,6 +550,13 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
         }
 
         binding.mapSearchView.setupWithSearchBar(binding.mapSearchBar);
+
+        // Opening the search again ends browsing the locations: what is typed now is listed in the search view.
+        binding.mapSearchView.addTransitionListener((searchView, previousState, newState) -> {
+            if (newState == SearchView.TransitionState.SHOWING && isBrowsingLocations) {
+                closeLocationsPanel();
+            }
+        });
 
         binding.mapSearchView.getEditText().addTextChangedListener(new TextWatcher() {
             @Override
@@ -577,6 +612,15 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
                             searchService.getPreferences().removeAllCategoryFilters();
                             searchService.getPreferences().setSearchAddressesEnabled(true);
                         }
+
+                        // Suggested searches come among the results: the category typed ("pharmacy", "pharmacy near me",
+                        // "pharmacy <town>"), the store chains of it or of the brand typed ("Dr. Max"), the brand in the
+                        // user's country ("Kaufland Romania"). The GPS position, apart from the reference point, gives the
+                        // user's town and country.
+                        searchService.getPreferences().setSearchSuggestionsEnabled(true);
+                        PositionData userPosition = PositionService.INSTANCE.getPosition();
+                        searchService.getPreferences().setUserPosition(
+                            userPosition != null && userPosition.isValid() ? userPosition.getCoordinates() : null);
 
                         searchService.searchByFilter(
                             currentFilter,
@@ -641,6 +685,10 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
         binding.searchResultsList.setAdapter(searchAdapter);
         binding.searchResultsList.setLayoutManager(new LinearLayoutManager(this));
 
+        binding.locationsPanel.locationsList.setAdapter(locationsAdapter);
+        binding.locationsPanel.locationsList.setLayoutManager(new LinearLayoutManager(this));
+        binding.locationsPanel.closeButton.setOnClickListener(v -> closeLocationsPanel());
+
         binding.categoriesView.setAdapter(categoryAdapter);
         binding.categoriesView.setLayoutManager(
             new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
@@ -654,6 +702,11 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
                 list.isEmpty() && (!searchFilter.isEmpty() || activeCategoryIndex != CategoryAdapter.NO_CATEGORY)
                     ? View.VISIBLE : View.GONE
             );
+
+            // The places of a suggestion or of a category also go into the locations panel and onto the map.
+            if (isBrowsingLocations) {
+                showLocations(list);
+            }
         });
 
         viewModel.categoriesLivedata.observe(this, categoryAdapter::submitList);
@@ -695,8 +748,14 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
                 }
 
                 if (binding.calculateRoutePanel.getRoot().getVisibility() == View.VISIBLE) {
-                    dismissPanel(binding.calculateRoutePanel.getRoot());
-                    deactivateHighlights();
+                    // As the close button does: back to the locations list when the place came from it.
+                    binding.calculateRoutePanel.closeButton.performClick();
+                    return;
+                }
+
+                if (binding.locationsPanel.getRoot().getVisibility() == View.VISIBLE) {
+                    closeLocationsPanel();
+                    binding.mapSearchView.show();
                     return;
                 }
 
@@ -801,7 +860,13 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
 
                 binding.gemSurfaceView.getMapView().deactivateAllHighlights();
 
-                landmark.setImage(new ImageDatabase().getImageById(SdkImages.Core.Search_Results_Pin.getValue()));
+                // The chosen place shows with its own icon and name, and a pin over it, so the pin always marks
+                // something even where the map does not draw the place. The pin is a copy without a name: the
+                // landmark keeps its icon for the locations list.
+                Landmark pin = new Landmark();
+                pin.assign(landmark);
+                pin.setName("");
+                pin.setImage(new ImageDatabase().getImageById(SdkImages.Core.Search_Results_Pin.getValue()));
 
                 com.magiclane.sdk.core.RectangleGeographicArea contour = landmark.getContourGeographicArea(false);
                 HighlightRenderSettings highlightSettings;
@@ -842,8 +907,13 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
                 binding.gemSurfaceView.getMapView().activateHighlightLandmarks(
                     landmark,
                     highlightSettings,
-                    0
+                    HIGHLIGHT_ID_PLACE
                 );
+
+                HighlightRenderSettings pinSettings = new HighlightRenderSettings();
+                pinSettings.setOptions(EHighlightOptions.ShowLandmark.getValue() | EHighlightOptions.Overlap.getValue());
+                pinSettings.setImageSize(6.0);
+                binding.gemSurfaceView.getMapView().activateHighlightLandmarks(pin, pinSettings, HIGHLIGHT_ID_PIN);
             }
             return null;
         });
@@ -895,6 +965,11 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
                     binding.startNavigationPanel.getRoot().getRight() - binding.gemSurfaceView.getLeft(),
                     leftSysInset
                 );
+            } else if (binding.locationsPanel.getRoot().getVisibility() == View.VISIBLE) {
+                left = Math.max(
+                    binding.locationsPanel.getRoot().getRight() - binding.gemSurfaceView.getLeft(),
+                    leftSysInset
+                );
             } else {
                 left = leftSysInset;
             }
@@ -921,6 +996,8 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
             bottomLimitRaw = binding.calculateRoutePanel.getRoot().getTop() - binding.gemSurfaceView.getTop();
         } else if (binding.startNavigationPanel.getRoot().getVisibility() == View.VISIBLE) {
             bottomLimitRaw = binding.startNavigationPanel.getRoot().getTop() - binding.gemSurfaceView.getTop();
+        } else if (binding.locationsPanel.getRoot().getVisibility() == View.VISIBLE) {
+            bottomLimitRaw = binding.locationsPanel.getRoot().getTop() - binding.gemSurfaceView.getTop();
         } else {
             bottomLimitRaw = mapHeight;
         }
@@ -983,8 +1060,8 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
         }
     }
 
-    // Selects a category chip and runs an around-position search restricted to it. Tapping the
-    // already-selected chip is a no-op.
+    // Selects a category chip and runs an around-position search restricted to it. Its places are listed under a
+    // "<category> / See locations" row that shows them all on the map. Tapping the already-selected chip is a no-op.
     private void selectCategory(int index) {
         if (activeCategoryIndex == index) return;
         activeCategoryIndex = index;
@@ -1024,7 +1101,9 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
                     if (errorCode == GemError.Cancel) return Unit.INSTANCE;
                     if (errorCode == GemError.NoError) {
                         GemCall.INSTANCE.execute(() -> {
-                            viewModel.searchResultListLivedata.postValue(buildSearchItems(results));
+                            List<SearchResultItem> items = buildSearchItems(results);
+                            if (!items.isEmpty()) items.add(0, categoryLocationsItem(category.getName()));
+                            viewModel.searchResultListLivedata.postValue(items);
                             return null;
                         });
                     } else {
@@ -1039,22 +1118,118 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
         });
     }
 
-    // Uses the current GPS position as the reference for searches and distance display when valid.
+    // The reference for searches and distance display is where the user is on the map: the position
+    // while the map follows it, the centre of the visible map once the user has moved the map away.
+    // The GPS position when the map is not available.
     private void setSearchReferencePoint() {
+        MapView mapView = binding.gemSurfaceView.getMapView();
+        if (mapView != null && !mapView.isFollowingPosition()) {
+            Rect viewport = mapView.getViewport();
+            Coordinates center = viewport != null
+                    ? mapView.transformScreenToWgs(new Xy(viewport.getWidth() / 2, viewport.getHeight() / 2))
+                    : null;
+            if (center != null) {
+                reference = center;
+                return;
+            }
+        }
         PositionData position = PositionService.INSTANCE.getPosition();
         if (position != null && position.isValid()) {
             reference = position.getCoordinates();
         }
     }
 
+    // Runs a suggested search the user tapped and lists its places in the locations panel over the map. The
+    // suggestion's name goes into the search field, as a category chip's does.
+    private void searchSuggestion(SearchResultItem item) {
+        cancelPendingSearchTask();
+
+        String name = item.getText() != null ? item.getText() : "";
+        isProgrammaticQuery = true;
+        binding.mapSearchView.getEditText().setText(name);
+        binding.mapSearchView.getEditText().setSelection(name.length());
+        searchFilter = name;
+        isProgrammaticQuery = false;
+        binding.searchProgressBar.setVisibility(View.VISIBLE);
+        openLocationsPanel(name);
+
+        GemCall.INSTANCE.postAsync(() -> {
+            searchService.cancelSearch();
+            Coordinates origin = suggestionDistanceOrigin(item.getLandmark());
+            int error = searchService.searchSuggestion(
+                item.getLandmark(),
+                reference,
+                (results, errorCode, errorMessage) -> {
+                    if (errorCode == GemError.Cancel) return Unit.INSTANCE;
+                    if (errorCode == GemError.NoError) {
+                        GemCall.INSTANCE.execute(() -> {
+                            viewModel.searchResultListLivedata.postValue(buildSearchItems(results, origin));
+                            return null;
+                        });
+                    } else {
+                        viewModel.searchResultListLivedata.postValue(new ArrayList<>());
+                    }
+                    return Unit.INSTANCE;
+                },
+                null
+            );
+            if (error != GemError.NoError) {
+                viewModel.searchResultListLivedata.postValue(new ArrayList<>());
+            }
+            return null;
+        });
+    }
+
+    // Where the distances of a suggestion's places are counted from: the user's position for the suggestions
+    // made around the user (near me, the user's town, the user's country, a chain's stores near the user), the
+    // reference point for the others. Must be called from an SDK thread.
+    private Coordinates suggestionDistanceOrigin(Landmark suggestion) {
+        boolean aroundUser = SearchService.Companion.isSuggestionAroundUser(suggestion);
+        PositionData position = PositionService.INSTANCE.getPosition();
+        return aroundUser && position != null && position.isValid() ? position.getCoordinates() : reference;
+    }
+
+    // The row heading a category's results: the search icon, the category's name, "See locations", no distance.
+    // Its landmark is only a placeholder. Must be called from an SDK thread.
+    private SearchResultItem categoryLocationsItem(String categoryName) {
+        Drawable icon = ContextCompat.getDrawable(this, R.drawable.ic_search_24);
+        return new SearchResultItem(
+            icon != null ? DrawableKt.toBitmap(icon, searchIconSize, searchIconSize, null) : null,
+            categoryName,
+            getString(R.string.see_locations),
+            "",
+            "",
+            new Landmark(),
+            true
+        );
+    }
+
     // Maps SDK landmarks to list items, computing the distance from the reference point.
     // Must be called from an SDK thread.
     private List<SearchResultItem> buildSearchItems(ArrayList<Landmark> landmarks) {
+        return buildSearchItems(landmarks, reference);
+    }
+
+    // Maps SDK landmarks to list items, computing the distance from [origin]. A suggested search is a row of its
+    // own: the search icon, its name, "See locations", no distance. Must be called from an SDK thread.
+    private List<SearchResultItem> buildSearchItems(ArrayList<Landmark> landmarks, Coordinates origin) {
         List<SearchResultItem> list = new ArrayList<>();
         for (Landmark landmark : landmarks) {
+            if (SearchService.Companion.isSearchSuggestion(landmark)) {
+                Drawable icon = ContextCompat.getDrawable(this, R.drawable.ic_search_24);
+                list.add(new SearchResultItem(
+                    icon != null ? DrawableKt.toBitmap(icon, searchIconSize, searchIconSize, null) : null,
+                    landmark.getName(),
+                    getString(R.string.see_locations),
+                    "",
+                    "",
+                    landmark
+                ));
+                continue;
+            }
             int meters = 0;
-            if (reference != null && landmark.getCoordinates() != null) {
-                meters = (int) landmark.getCoordinates().getDistance(reference);
+            if (origin != null && landmark.getCoordinates() != null) {
+                meters = (int) landmark.getCoordinates().getDistance(origin);
             }
             Pair<String, String> dist = GemUtil.INSTANCE.getDistText(meters, EUnitSystem.Metric, true, false);
             Pair<String, String> details = GemUtil.INSTANCE.pairFormatLandmarkDetails(landmark, true);
@@ -1079,20 +1254,142 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
         showCalculateRouteDialog(
             details.getFirst(),
             details.getSecond(),
-            () -> GemCall.INSTANCE.execute(() -> {
-                PositionData position = PositionService.INSTANCE.getPosition();
-                if ((position != null) && position.isValid()) {
-                    Landmark departure = new Landmark(getString(R.string.my_position), position.getLatitude(), position.getLongitude());
-                    calculateRoute(departure, landmark);
-                } else {
-                    runOnUiThread(() -> showDialog(getString(R.string.current_position_not_available)));
+            () -> {
+                // Routing to the place ends browsing the locations.
+                if (isBrowsingLocations) {
+                    isBrowsingLocations = false;
+                    locationsAdapter.submitList(new ArrayList<>());
                 }
-                return null;
-            }),
+                GemCall.INSTANCE.execute(() -> {
+                    PositionData position = PositionService.INSTANCE.getPosition();
+                    if ((position != null) && position.isValid()) {
+                        Landmark departure = new Landmark(getString(R.string.my_position), position.getLatitude(), position.getLongitude());
+                        calculateRoute(departure, landmark);
+                    } else {
+                        runOnUiThread(() -> showDialog(getString(R.string.current_position_not_available)));
+                    }
+                    return null;
+                });
+            },
             () -> highlightLandmarkOnMap(landmark),
-            this::deactivateHighlights
+            () -> {
+                deactivateHighlights();
+                if (isBrowsingLocations) {
+                    showLocationsPanelAgain(true);
+                }
+            }
         );
     }
+
+    // region Locations panel
+
+    // Shows the locations panel over the map, titled [title], waiting for the places of a suggested search or
+    // of a category, which arrive through searchResultListLivedata. The map shows them in the space the panel
+    // leaves free: above it in portrait, to its right in landscape.
+    private void openLocationsPanel(String title) {
+        isBrowsingLocations = true;
+        binding.mapSearchView.hide();
+        if (binding.calculateRoutePanel.getRoot().getVisibility() == View.VISIBLE) {
+            binding.calculateRoutePanel.getRoot().setVisibility(View.GONE);
+        }
+        deactivateHighlights();
+
+        binding.locationsPanel.title.setText(title);
+        locationsAdapter.submitList(new ArrayList<>());
+        binding.locationsPanel.progressBar.setVisibility(View.VISIBLE);
+        binding.locationsPanel.noResults.setVisibility(View.GONE);
+        binding.locationsPanel.getRoot().setVisibility(View.VISIBLE);
+        binding.locationsPanel.getRoot().post(this::onLocationsPanelLaidOut);
+    }
+
+    private void onLocationsPanelLaidOut() {
+        bottomDialogHeight = binding.locationsPanel.getRoot().getHeight();
+        updateFollowGpsButtonMargins(isAnyPanelVisible());
+        updateFocusViewport();
+    }
+
+    // Lists [items] in the locations panel and shows them on the map.
+    private void showLocations(List<SearchResultItem> items) {
+        View root = binding.locationsPanel.getRoot();
+        locationsAdapter.submitList(items, () -> binding.locationsPanel.locationsList.scrollToPosition(0));
+        binding.locationsPanel.progressBar.setVisibility(View.INVISIBLE);
+        binding.locationsPanel.noResults.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
+        // After the panel's layout, so the free part of the map is known.
+        root.post(() -> {
+            if (isBrowsingLocations && root.getVisibility() == View.VISIBLE) {
+                showLocationsOnMap(items, true);
+            }
+        });
+    }
+
+    // Brings the list back after one of its places was closed. With [fitMap] the map shows all the places
+    // again; without it the map stays where the user moved it.
+    private void showLocationsPanelAgain(boolean fitMap) {
+        View root = binding.locationsPanel.getRoot();
+        root.setVisibility(View.VISIBLE);
+        root.post(() -> {
+            onLocationsPanelLaidOut();
+            if (isBrowsingLocations && root.getVisibility() == View.VISIBLE) {
+                showLocationsOnMap(locationsAdapter.getCurrentList(), fitMap);
+            }
+        });
+    }
+
+    // Ends browsing the locations: hides the panel and takes its places off the map. A search still running
+    // goes on and lists its results in the search view.
+    private void closeLocationsPanel() {
+        isBrowsingLocations = false;
+        locationsAdapter.submitList(new ArrayList<>());
+        dismissPanel(binding.locationsPanel.getRoot());
+        deactivateHighlights();
+    }
+
+    // Shows the places of [items] on the map with their own icons, those of the list, and, with [fitMap], fits
+    // them all into the part of the map the panels leave free.
+    private void showLocationsOnMap(List<SearchResultItem> items, boolean fitMap) {
+        Rect freeRect = getFreeScreenRect();
+        GemCall.INSTANCE.execute(() -> {
+            MapView mapView = binding.gemSurfaceView.getMapView();
+            if (mapView == null) return null;
+            mapView.deactivateAllHighlights();
+
+            ArrayList<Landmark> landmarks = new ArrayList<>();
+            double minLat = Double.MAX_VALUE;
+            double maxLat = -Double.MAX_VALUE;
+            double minLon = Double.MAX_VALUE;
+            double maxLon = -Double.MAX_VALUE;
+            for (SearchResultItem item : items) {
+                Coordinates coordinates = item.getLandmark().getCoordinates();
+                if (coordinates == null) continue;
+                landmarks.add(item.getLandmark());
+                minLat = Math.min(minLat, coordinates.getLatitude());
+                maxLat = Math.max(maxLat, coordinates.getLatitude());
+                minLon = Math.min(minLon, coordinates.getLongitude());
+                maxLon = Math.max(maxLon, coordinates.getLongitude());
+            }
+            if (landmarks.isEmpty()) return null;
+
+            HighlightRenderSettings settings = new HighlightRenderSettings();
+            settings.setOptions(EHighlightOptions.ShowLandmark.getValue() | EHighlightOptions.Overlap.getValue());
+            settings.setImageSize(6.0);
+            mapView.activateHighlightLandmarks(landmarks, settings, 0);
+
+            if (!fitMap) return null;
+
+            // Widen a too small area (a single place, places next to each other) around its centre.
+            double latPad = Math.max((MIN_LOCATIONS_SPAN_DEG - (maxLat - minLat)) / 2, 0.0);
+            double lonPad = Math.max((MIN_LOCATIONS_SPAN_DEG - (maxLon - minLon)) / 2, 0.0);
+            mapView.centerOnRectArea(
+                new RectangleGeographicArea(minLat - latPad, maxLat + latPad, minLon - lonPad, maxLon + lonPad),
+                -1,
+                freeRect,
+                new Animation(EAnimation.Linear, 900, null, null)
+            );
+            return null;
+        });
+    }
+
+    // endregion
 
     private void enableGPSButton() {
         MapView mapView = binding.gemSurfaceView.getMapView();
@@ -1122,6 +1419,10 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
                 if (binding.calculateRoutePanel.getRoot().getVisibility() == View.VISIBLE) {
                     binding.calculateRoutePanel.getRoot().setVisibility(View.GONE);
                     deactivateHighlights();
+                    // A place of the locations list: the list comes back, its places stay where the user is.
+                    if (isBrowsingLocations) {
+                        showLocationsPanelAgain(false);
+                    }
                 }
 
                 binding.mapRoot.post(this::updateFocusViewport);
@@ -1272,11 +1573,14 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
 
             binding.calculateRoutePanel.buttonCalculateRoute.setOnClickListener(v -> {
                 dismissPanel(binding.calculateRoutePanel.getRoot());
+                onCalculateRoute.run();
                 if (onViewClosed != null) {
                     onViewClosed.run();
                 }
-                onCalculateRoute.run();
             });
+
+            // The place takes the locations panel's place; closing it brings the list back.
+            binding.locationsPanel.getRoot().setVisibility(View.GONE);
 
             binding.calculateRoutePanel.getRoot().setVisibility(View.VISIBLE);
 
@@ -1733,6 +2037,10 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
             updateFollowGpsButtonMargins(isAnyPanelVisible());
             applyCameraFocus();
             updateFocusViewport();
+            // The free part of the map changed shape: fit the locations into it again.
+            if (isBrowsingLocations && binding.locationsPanel.getRoot().getVisibility() == View.VISIBLE) {
+                showLocationsPanelAgain(true);
+            }
         });
     }
 
@@ -1742,6 +2050,7 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
         // ConstraintSet.applyTo() resets all view states (visibility, margins), so we snapshot
         // them before cloning and restore them after the new constraints are applied.
         int calcVis = binding.calculateRoutePanel.getRoot().getVisibility();
+        int locationsVis = binding.locationsPanel.getRoot().getVisibility();
         int navVis = binding.startNavigationPanel.getRoot().getVisibility();
         int fabVis = binding.followGpsButton.getVisibility();
         int topPanelVis = binding.topPanel.getVisibility();
@@ -1785,6 +2094,17 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
                 cs.connect(panelId, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, 0);
                 cs.clear(panelId, ConstraintSet.END);
             }
+            // The locations panel is a fixed part of the screen in portrait; here it takes the whole side below
+            // the search bar. A percent below 1 would keep the portrait height, whatever the default.
+            cs.constrainWidth(R.id.locations_panel, routePanelWidth);
+            cs.constrainHeight(R.id.locations_panel, 0);
+            cs.constrainPercentHeight(R.id.locations_panel, 1f);
+            cs.constrainDefaultHeight(R.id.locations_panel, ConstraintSet.MATCH_CONSTRAINT_SPREAD);
+            cs.connect(R.id.locations_panel, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, 0);
+            cs.connect(R.id.locations_panel, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP, getAppBarHeight());
+            cs.connect(R.id.locations_panel, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM, 0);
+            cs.clear(R.id.locations_panel, ConstraintSet.END);
+
             cs.clear(R.id.follow_gps_button, ConstraintSet.BOTTOM);
             cs.connect(R.id.follow_gps_button, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM, 0);
         }
@@ -1792,6 +2112,7 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
         cs.applyTo(binding.mapRoot);
 
         binding.calculateRoutePanel.getRoot().setVisibility(calcVis);
+        binding.locationsPanel.getRoot().setVisibility(locationsVis);
         binding.startNavigationPanel.getRoot().setVisibility(navVis);
         binding.followGpsButton.setVisibility(fabVis);
         binding.topPanel.setVisibility(topPanelVis);
@@ -1841,7 +2162,8 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
 
     private boolean isAnyPanelVisible() {
         return binding.calculateRoutePanel.getRoot().getVisibility() == View.VISIBLE ||
-               binding.startNavigationPanel.getRoot().getVisibility() == View.VISIBLE;
+               binding.startNavigationPanel.getRoot().getVisibility() == View.VISIBLE ||
+               binding.locationsPanel.getRoot().getVisibility() == View.VISIBLE;
     }
 
     private void dismissPanel(View panel) {
@@ -1925,6 +2247,8 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
             bottomCandidate = Math.min(bottomCandidate, binding.calculateRoutePanel.getRoot().getTop());
         else if (binding.startNavigationPanel.getRoot().getVisibility() == View.VISIBLE)
             bottomCandidate = Math.min(bottomCandidate, binding.startNavigationPanel.getRoot().getTop());
+        else if (binding.locationsPanel.getRoot().getVisibility() == View.VISIBLE)
+            bottomCandidate = Math.min(bottomCandidate, binding.locationsPanel.getRoot().getTop());
         return Math.max(bottomCandidate, top);
     }
 
@@ -1936,6 +2260,8 @@ public class MainActivity extends AppCompatActivity implements SoundUtils.ITTSPl
             panelRight = Math.max(panelRight, binding.calculateRoutePanel.getRoot().getRight());
         else if (binding.startNavigationPanel.getRoot().getVisibility() == View.VISIBLE)
             panelRight = Math.max(panelRight, binding.startNavigationPanel.getRoot().getRight());
+        else if (binding.locationsPanel.getRoot().getVisibility() == View.VISIBLE)
+            panelRight = Math.max(panelRight, binding.locationsPanel.getRoot().getRight());
         return panelRight;
     }
 

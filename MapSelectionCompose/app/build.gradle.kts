@@ -32,6 +32,7 @@ dependencies {
 
     implementation(shared.androidx.core.ktx)
     implementation(shared.androidx.lifecycle.runtime.ktx)
+    implementation(shared.jetbrains.kotlinx.coroutines.android)
 
     implementation(shared.androidx.activity.compose)
     implementation(shared.androidx.compose.ui)

@@ -130,9 +130,13 @@ class MainActivityViewModel : ViewModel() {
         routePreferences = RoutePreferences().apply {
             transportMode = ERouteTransportMode.Bicycle
             setBikeProfile(EBikeProfile.City, if (isElectric) electricBikeProfile else null)
-            hillsFactor
+            fitnessFactor = hillsToFitnessFactor(hillsFactor)
         }
     }
+
+    // The Hills slider goes from 0 (ride over hills) to 10 (avoid hills), while the SDK's
+    // fitness factor goes from 0 (untrained, avoids slopes) to 1 (professional).
+    private fun hillsToFitnessFactor(hills: Float) = 1f - hills / 10f
 
     fun setBikeProfile(type: EBikeProfile) = SdkCall.execute {
         bikeProfile = type
@@ -163,7 +167,7 @@ class MainActivityViewModel : ViewModel() {
             add(
                 SettingsSliderItem("Hills", 0f, hillsFactor, 10f, "") {
                     hillsFactor = it
-                    SdkCall.execute { routePreferences.avoidBikingHillFactor = it }
+                    SdkCall.execute { routePreferences.fitnessFactor = hillsToFitnessFactor(it) }
                 },
             )
             add(

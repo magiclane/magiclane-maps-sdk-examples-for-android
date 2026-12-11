@@ -4,6 +4,11 @@
     <string name="ok">OK</string>
     <string name="search_hint">Search</string>
     <string name="no_results">No search results</string>
+    <string name="see_locations">See locations</string>
+    <string name="close">Close</string>
+    <string name="clear_search">Clear search</string>
+    <string name="back">Back</string>
+    <string name="follow_gps">Follow position</string>
     <string name="invalid_token">This example requires a valid token. If you don\'t have a token, check the magiclane.com website, sign up / in and generate one. Then input it in the AndroidManifest.xml file.</string>
     <string name="internet_required">This app requires an Internet connection. Please connect and try again.</string>
     <string name="search_error">Search error: %s</string>

@@ -198,6 +198,20 @@
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent" />
 
+            <!-- Portrait: the lower 45% of the screen; landscape: the left side, below the search bar. -->
+            <include
+                android:id="@+id/locations_panel"
+                layout="@layout/dialog_locations_layout"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone"
+                app:layout_constraintHeight_percent="0.45"
+                app:layout_constraintVertical_bias="1"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
             <include
                 android:id="@+id/start_navigation_panel"
                 layout="@layout/dialog_start_navigation_layout"
@@ -219,11 +233,14 @@
             app:paddingLeftWithSystemWindowInsets='@{@dimen/small_padding}'
             app:layout_constraintTop_toTopOf="parent">
 
+            <!-- Fixed over the map: by default a SearchBar scrolls away with any list scrolled below it
+                 (here the locations panel's list), and nothing would bring it back. -->
             <com.google.android.material.search.SearchBar
                 android:id="@+id/map_search_bar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="@string/search_for_destination"
+                app:defaultScrollFlagsEnabled="false"
                 app:forceDefaultNavigationOnClickListener="true" />
         </com.google.android.material.appbar.AppBarLayout>
 

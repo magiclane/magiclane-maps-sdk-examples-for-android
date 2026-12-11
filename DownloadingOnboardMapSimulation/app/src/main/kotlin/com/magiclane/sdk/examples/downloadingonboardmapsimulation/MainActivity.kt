@@ -180,7 +180,7 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
                             val mapName = map.name ?: continue
                             if (mapName.compareTo(this.mapName, true) != 0) continue
 
-                            if (!map.isCompleted()) {
+                            if (!map.isCompleted) {
                                 val downloadProgressListener = ProgressListener.create(
                                     onStarted = {
                                         onDownloadStarted(map)
@@ -280,7 +280,7 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
             for (map in localMaps) {
                 val mapName = map.name ?: continue
                 if (mapName.compareTo(this.mapName, true) == 0) {
-                    requiredMapHasBeenDownloaded = map.isCompleted()
+                    requiredMapHasBeenDownloaded = map.isCompleted
                     break
                 }
             }

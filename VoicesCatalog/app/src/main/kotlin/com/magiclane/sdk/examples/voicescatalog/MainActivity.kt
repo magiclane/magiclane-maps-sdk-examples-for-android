@@ -89,9 +89,12 @@ class MainActivity : AppCompatActivity(), SoundUtils.ITTSPlayerInitializationLis
 
     // The device Text-to-Speech engine initializes asynchronously; its languages can
     // only be listed (and the default TTS selection applied) once it reports ready.
-    override fun onTTSPlayerInitialized() = viewModel.onTtsPlayerReady()
+    // Both callbacks arrive on the SDK thread, and a failure can arrive while onCreate
+    // is still running: the lazy `viewModel` must only be touched on the main thread,
+    // or the two threads can each create their own instance.
+    override fun onTTSPlayerInitialized() = Util.postOnMain { viewModel.onTtsPlayerReady() }
 
-    override fun onTTSPlayerInitializationFailed() = viewModel.onTtsPlayerUnavailable()
+    override fun onTTSPlayerInitializationFailed() = Util.postOnMain { viewModel.onTtsPlayerUnavailable() }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

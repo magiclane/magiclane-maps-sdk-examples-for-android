@@ -29,6 +29,8 @@ dependencies {
     implementation(shared.androidx.core.ktx)
     implementation(shared.androidx.espresso.idlingresource)
     implementation(shared.androidx.lifecycle.viewmodel.ktx)
+    implementation(shared.androidx.lifecycle.livedata.ktx)
+    implementation(shared.jetbrains.kotlinx.coroutines.android)
     implementation(shared.androidx.fragment.ktx)
     implementation(shared.androidx.media)
     implementation(shared.material)

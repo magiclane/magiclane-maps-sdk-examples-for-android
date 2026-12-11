@@ -149,6 +149,10 @@ class ApplicationModulePlugin : Plugin<Project> {
                         // sources cannot bind.
                         keepDebugSymbols += "**/libGEM.so"
                         keepDebugSymbols += "**/libGEM_d.so"
+                        // Compose pulls in androidx.graphics:graphics-path, whose lib ships
+                        // already stripped. Without the NDK that AGP defaults to, AGP cannot
+                        // run its strip tool and warns on every build; skipping the lib costs nothing.
+                        keepDebugSymbols += "**/libandroidx.graphics.path.so"
                     }
                 }
 

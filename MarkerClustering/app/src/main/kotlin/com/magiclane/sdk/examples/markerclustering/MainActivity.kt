@@ -432,7 +432,7 @@ class MainActivity : AppCompatActivity() {
                 var name = ""
                 var bookable = false
                 runCatching {
-                    val root = JSONObject(marker.name)
+                    val root = JSONObject(marker.name.orEmpty())
                     val src = if (root.has("properties")) root.getJSONObject("properties") else root
                     name = src.optString("name").takeIf { it.isNotEmpty() && it != "null" } ?: ""
                     bookable = src.optBoolean("bookable", false)

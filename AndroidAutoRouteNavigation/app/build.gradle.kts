@@ -25,6 +25,7 @@ dependencies {
 
     implementation(shared.androidx.core.ktx)
     implementation(shared.androidx.car)
+    implementation(shared.androidx.lifecycle.runtime.ktx)
     implementation(shared.androidx.appcompat)
     implementation(shared.androidx.constraintlayout)
     implementation(shared.material)

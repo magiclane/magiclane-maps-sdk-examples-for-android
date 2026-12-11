@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <!-- Clears the search: its text, its results and the place shown. Visible while there is a search. -->
+    <item
+        android:id="@+id/clear_search"
+        android:icon="@drawable/ic_close_dark_24dp"
+        android:title="@string/clear_search"
+        android:visible="false"
+        app:showAsAction="always" />
+</menu>

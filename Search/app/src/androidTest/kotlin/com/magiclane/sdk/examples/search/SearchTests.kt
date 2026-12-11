@@ -51,7 +51,7 @@ class SearchTests {
         val code = async {
             SdkCall.execute {
                 // London coordinates
-                val centerLondon = Coordinates(51.5072, 0.1276)
+                val centerLondon = Coordinates(51.5072, -0.1276)
                 searchService.searchByFilter(
                     "a",
                     centerLondon,
@@ -82,7 +82,7 @@ class SearchTests {
         val code = async {
             SdkCall.execute {
                 // London coordinates
-                val centerLondon = Coordinates(51.5072, 0.1276)
+                val centerLondon = Coordinates(51.5072, -0.1276)
                 searchService.searchByFilter("London", centerLondon)
             } ?: GemError.General
         }.await()
@@ -101,7 +101,7 @@ class SearchTests {
         val code = async {
             SdkCall.execute {
                 // London coordinates
-                val centerLondon = Coordinates(51.5072, 0.1276)
+                val centerLondon = Coordinates(51.5072, -0.1276)
                 searchService.searchByFilter(
                     "",
                     centerLondon,

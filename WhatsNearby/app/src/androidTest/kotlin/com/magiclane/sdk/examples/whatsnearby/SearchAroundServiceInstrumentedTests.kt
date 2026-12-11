@@ -90,7 +90,7 @@ class SearchAroundServiceInstrumentedTests {
         error = async {
             SdkCall.execute {
                 // Search around position using the provided search preferences and/ or filter.
-                val centerLondon = Coordinates(51.5072, 0.1276)
+                val centerLondon = Coordinates(51.5072, -0.1276)
                 searchService.searchAroundPosition(centerLondon)
             }
         }.await() as ErrorCode

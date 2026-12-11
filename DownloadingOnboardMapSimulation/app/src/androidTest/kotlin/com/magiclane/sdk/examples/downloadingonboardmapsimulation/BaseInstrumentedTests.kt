@@ -93,7 +93,7 @@ class BaseInstrumentedTests {
                             continue
                         }
 
-                        if (!map.isCompleted()) {
+                        if (!map.isCompleted) {
                             // Define a listener to the progress of the map download action.
                             val downloadProgressListener = ProgressListener.create(
                                 onStarted = {

@@ -11,7 +11,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.view.View
-import android.widget.SearchView
 import android.widget.TextView
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
@@ -21,6 +20,8 @@ import androidx.test.espresso.IdlingPolicies
 import androidx.test.espresso.IdlingRegistry
 import androidx.test.espresso.NoMatchingViewException
 import androidx.test.espresso.ViewAssertion
+import androidx.test.espresso.ViewInteraction
+import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.typeText
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.assertThat
@@ -95,9 +96,15 @@ class UISearchTests {
         activityRule.scenario.close()
     }
 
+    // Opens the search view, with a tap on the search bar over the map, and returns its text field.
+    private fun searchField(): ViewInteraction {
+        onView(withId(R.id.search_bar)).perform(click())
+        return onView(allOf(withId(com.google.android.material.R.id.open_search_view_edit_text), isDisplayed()))
+    }
+
     @Test
     fun firstItemMustContainSubstringOfSearch() {
-        onView(allOf(withId(R.id.search_input), isDisplayed())).perform(typeText("London"))
+        searchField().perform(typeText("London"))
         runBlocking { delay(WAIT_TIME) }
         onView(
             allOf(withParentIndex(0), isAssignableFrom(TextView::class.java), withText("London")),
@@ -106,18 +113,14 @@ class UISearchTests {
 
     @Test
     fun onNoTextChangedResultsShouldNotBeDisplayed() {
+        searchField()
         closeSoftKeyboard()
-        onView(
-            allOf(
-                withId(R.id.list_view),
-                isDisplayed(),
-            ),
-        ).check(RecyclerViewItemCountAssertion(`is`(0)))
+        onView(allOf(withId(R.id.list_view), isDisplayed())).check(RecyclerViewItemCountAssertion(`is`(0)))
     }
 
     @Test
     fun onTextChangedResultsShouldBeDisplayed(): Unit = runBlocking {
-        onView(allOf(withId(R.id.search_input), isDisplayed())).perform(typeText("a"))
+        searchField().perform(typeText("a"))
         delay(WAIT_TIME)
         closeSoftKeyboard()
         onView(allOf(withId(R.id.list_view), isDisplayed()))
@@ -126,28 +129,17 @@ class UISearchTests {
 
     @Test
     fun abcTest() {
-        onView(allOf(withId(R.id.search_input), isDisplayed())).perform(
-            typeText("abc"),
-        )
+        searchField().perform(typeText("abc"))
         closeSoftKeyboard()
-        onView(allOf(withId(R.id.search_input), isDisplayed())).check(
-            SearchViewTextAssertionAssistant(`is`("abc")),
-        )
+        searchField().check(matches(withText("abc")))
     }
 
     @Test
     fun noResultTest(): Unit = runBlocking {
-        onView(allOf(withId(R.id.search_input), isDisplayed())).perform(
-            typeText("yyqqp"),
-        )
+        searchField().perform(typeText("yyqqp"))
         delay(WAIT_TIME)
         closeSoftKeyboard()
-        onView(
-            allOf(
-                withId(R.id.list_view),
-                isDisplayed(),
-            ),
-        ).check(RecyclerViewItemCountAssertion(`is`(0)))
+        onView(allOf(withId(R.id.list_view), isDisplayed())).check(RecyclerViewItemCountAssertion(`is`(0)))
         onView(withId(R.id.no_result_text)).check(matches(isDisplayed()))
     }
 
@@ -162,17 +154,6 @@ class UISearchTests {
                 } else {
                     throw Error("No adapter attached")
                 }
-            } ?: noViewFoundException
-        }
-    }
-
-    class SearchViewTextAssertionAssistant(private val matcher: Matcher<String>) : ViewAssertion {
-
-        override fun check(view: View?, noViewFoundException: NoMatchingViewException?) {
-            view?.let {
-                val searchView = view as SearchView
-                val str = searchView.query.toString()
-                assertThat(str, matcher)
             } ?: noViewFoundException
         }
     }

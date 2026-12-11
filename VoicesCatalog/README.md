@@ -4,9 +4,9 @@ This example app demonstrates the following features:
 - Browse the online human-voices catalog, organized by continent, with voices grouped by language and country — a views replica of the Magic Earth voices page.
 - Download voices, pause / resume the downloads (individually or per language group with Download All / Pause All / Resume All), and follow the progress on circular per-item indicators.
 - List the voices that are on the device on a dedicated Offline tab, with a summary card (voice count, total size and the applied voice), a selectable Text-to-Speech item listing the device engine's languages, and expandable language groups.
-- Apply a downloaded voice as the navigation guidance voice by tapping its row; the applied voice is marked with a check, persisted across sessions and falls back to Text-to-Speech when deleted.
+- Apply a downloaded voice as the navigation guidance voice by tapping its row; the applied voice is marked with a check, persisted across sessions and falls back to Text-to-Speech when deleted. If the device Text-to-Speech engine fails to initialize while a Text-to-Speech language is selected, Michael, the human voice that ships with the SDK, is selected automatically.
 - Delete a single voice (swipe a row on the Online tab, or use the delete buttons on the Offline tab), all the voices of a language, or all downloaded voices at once — all guarded by confirmation dialogs. The applied voice and the SDK's built-in fallback voice are never deleted.
-- Search the catalog by speaker name, language or country (diacritics-insensitive), with flat voice-row results on both tabs.
+- Search the catalog by speaker name, language or country (matching word starts, diacritics-insensitive), with results grouped by language and country on both tabs.
 - Build the whole catalog UI with classic Android views: a `RecyclerView` with diffed row models, custom segmented-tab and circular download-progress widgets, and `ItemTouchHelper` swipe-to-delete. This is the views twin of the `VoicesCatalogCompose` example.
 
 ## Requirements

@@ -659,7 +659,7 @@ class MainActivity : AppCompatActivity() {
                 val coordKey = coordinate?.let { c ->
                     String.format(java.util.Locale.US, "%.5f,%.5f", c.latitude, c.longitude)
                 }
-                val props = parseProperties(marker.name, coordKey, extraPropsMap)
+                val props = parseProperties(marker.name.orEmpty(), coordKey, extraPropsMap)
                 return MarkerInfo(
                     id = marker.id,
                     name = props.name,

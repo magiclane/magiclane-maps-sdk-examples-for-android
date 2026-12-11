@@ -17,4 +17,6 @@ data class SearchResultItem(
     val distance: String = "",
     val unit: String = "",
     val landmark: Landmark,
+    // The "<category> / See locations" row heading a category's results: tapping it shows them on the map.
+    val isCategoryLocations: Boolean = false,
 )

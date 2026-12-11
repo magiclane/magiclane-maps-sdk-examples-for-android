@@ -1,9 +1,12 @@
 ## Overview
 
 This example app demonstrates the following features:
-- Searches for landmarks based on user input.
-- Display a list with landmarks found.
-- Use Jetpack Compose.
+- Searches for places, addresses and categories as the user types, around where the user is on the map: the GPS position while the map follows it, the centre of the visible map once the user moved it away or before the first GPS fix.
+- Shows search suggestions among the results ("pharmacy near me", "pharmacy <town>", the store chains of a category, "Kaufland Romania"); tapping one runs `SearchState.searchSuggestion(item)` to list its places, searched around the reference point of the search that produced the suggestion (not the map's centre at tap time). Distances are counted from the user's position for suggestions made around the user (`SearchService.isSuggestionAroundUser`).
+- Lists the places of a suggested search, or of a category ("<category> / See locations"), in a panel over the map, which shows them all; a place tapped there is shown with its details, and closing them returns to the list.
+- Shows a place picked from the results on the map, pinned, with its details at the bottom of the screen.
+- Follows the user's position once the first GPS fix arrives; after the map is panned, a button returns to the position.
+- Uses Jetpack Compose and the maps-compose library (`rememberSearchState`, `GemMapState`).
 
 ## Requirements
 
