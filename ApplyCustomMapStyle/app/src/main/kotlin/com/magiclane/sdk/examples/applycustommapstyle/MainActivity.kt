@@ -73,7 +73,7 @@ class MainActivity : AppCompatActivity() {
         binding.gemSurface.onDefaultMapViewCreated = { mapView ->
             // Align the Magic Lane logo with system window insets on first map creation.
             updateFocusViewport()
-            mapView.onMapStyleChanged = { _, str ->
+            mapView.onSetMapStyle = { _, str, _ ->
                 EspressoIdlingResource.pathString = str
                 EspressoIdlingResource.decrement()
             }

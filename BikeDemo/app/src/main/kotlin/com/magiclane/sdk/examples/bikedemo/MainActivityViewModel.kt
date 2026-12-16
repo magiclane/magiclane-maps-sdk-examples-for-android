@@ -134,7 +134,7 @@ class MainActivityViewModel : ViewModel() {
         }
     }
 
-    // The Hills slider goes from 0 (ride over hills) to 10 (avoid hills), while the SDK's
+    // The Avoid Hills slider goes from 0 (ride over hills) to 10 (avoid hills), while the SDK's
     // fitness factor goes from 0 (untrained, avoids slopes) to 1 (professional).
     private fun hillsToFitnessFactor(hills: Float) = 1f - hills / 10f
 
@@ -165,7 +165,7 @@ class MainActivityViewModel : ViewModel() {
                 },
             )
             add(
-                SettingsSliderItem("Hills", 0f, hillsFactor, 10f, "") {
+                SettingsSliderItem("Avoid Hills", 0f, hillsFactor, 10f, "") {
                     hillsFactor = it
                     SdkCall.execute { routePreferences.fitnessFactor = hillsToFitnessFactor(it) }
                 },

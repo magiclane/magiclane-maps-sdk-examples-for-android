@@ -155,6 +155,13 @@ public class MainActivityViewModel extends ViewModel {
         routePreferences = new RoutePreferences();
         routePreferences.setTransportMode(ERouteTransportMode.Bicycle);
         routePreferences.setBikeProfile(EBikeProfile.City, isElectric ? electricBikeProfile : null);
+        routePreferences.setFitnessFactor(hillsToFitnessFactor(hillsFactor));
+    }
+
+    // The Avoid Hills slider goes from 0 (ride over hills) to 10 (avoid hills), while the SDK's
+    // fitness factor goes from 0 (untrained, avoids slopes) to 1 (professional).
+    private static float hillsToFitnessFactor(float hills) {
+        return 1f - hills / 10f;
     }
 
     public void setBikeProfile(EBikeProfile type) {
@@ -183,10 +190,10 @@ public class MainActivityViewModel extends ViewModel {
 
         settingsList.add(new SettingsSwitchItem("E-Bike", isElectric, this::setIsElectric));
 
-        settingsList.add(new SettingsSliderItem("Hills", 0f, hillsFactor, 10f, "", value -> {
+        settingsList.add(new SettingsSliderItem("Avoid Hills", 0f, hillsFactor, 10f, "", value -> {
             hillsFactor = value;
             GemCall.INSTANCE.execute(() -> {
-                routePreferences.setAvoidBikingHillFactor(value);
+                routePreferences.setFitnessFactor(hillsToFitnessFactor(value));
                 return null;
             });
         }));

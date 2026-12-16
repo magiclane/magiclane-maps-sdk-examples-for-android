@@ -143,7 +143,7 @@ class BikeSimulationInstrumentedTests {
             ),
         ).perform(click())
         onView(
-            allOf(withChild(withSubstring("Hills")), isDisplayed()),
+            allOf(withChild(withSubstring("Avoid Hills")), isDisplayed()),
         ).perform(SetSettingsSlider(10f))
         onView(
             allOf(withChild(withSubstring("Bike Weight")), isDisplayed()),
@@ -189,7 +189,7 @@ class BikeSimulationInstrumentedTests {
             ),
         ).perform(click())
         onView(
-            allOf(withChild(withSubstring("Hills")), isDisplayed()),
+            allOf(withChild(withSubstring("Avoid Hills")), isDisplayed()),
         ).perform(SetSettingsSlider(0f))
         onView(
             allOf(withChild(withSubstring("Bike Weight")), isDisplayed()),
