@@ -17,12 +17,13 @@ import androidx.car.app.model.Distance
 import androidx.car.app.model.DistanceSpan
 import androidx.car.app.model.Header
 import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Metadata
 import androidx.car.app.model.Place
 import androidx.car.app.model.PlaceMarker
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
-import androidx.car.app.navigation.model.PlaceListNavigationTemplate
+import androidx.car.app.navigation.model.MapWithContentTemplate
 import com.magiclane.sdk.examples.androidautoroutenavigation.androidauto.model.GenericListItemModel
 import com.magiclane.sdk.examples.androidautoroutenavigation.androidauto.model.UIActionModel
 import com.magiclane.sdk.examples.androidautoroutenavigation.androidauto.util.Util
@@ -44,7 +45,8 @@ abstract class QuickLeftListScreen(context: CarContext) : GemScreen(context) {
     override fun onGetTemplate(): Template {
         updateData()
 
-        val builder = PlaceListNavigationTemplate.Builder()
+        val builder = MapWithContentTemplate.Builder()
+        val listTemplate = ListTemplate.Builder()
 
         val headerBuilder = Header.Builder()
             .setTitle(title)
@@ -56,11 +58,11 @@ abstract class QuickLeftListScreen(context: CarContext) : GemScreen(context) {
             )?.let { action -> headerBuilder.setStartHeaderAction(action) }
         }
 
-        builder.setHeader(headerBuilder.build())
+        listTemplate.setHeader(headerBuilder.build())
 
         Util.getActionStrip(context, actionStripModelList)?.let { builder.setActionStrip(it) }
 
-        builder.setLoading(isLoading)
+        listTemplate.setLoading(isLoading)
         if (!isLoading) {
             val itemsListBuilder = ItemList.Builder()
 
@@ -74,8 +76,10 @@ abstract class QuickLeftListScreen(context: CarContext) : GemScreen(context) {
                 onListItemsVisibilityChanged(startIndex, endIndex)
             }
 
-            builder.setItemList(itemsListBuilder.build())
+            listTemplate.setSingleList(itemsListBuilder.build())
         }
+
+        builder.setContentTemplate(listTemplate.build())
 
         return builder.build()
     }

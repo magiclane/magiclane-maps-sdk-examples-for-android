@@ -11,6 +11,7 @@ package com.magiclane.sdk.examples.androidautoroutenavigation.androidauto.screen
 
 import androidx.car.app.CarContext
 import androidx.car.app.model.CarIcon
+import androidx.car.app.model.Header
 import androidx.car.app.model.LongMessageTemplate
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Template
@@ -31,15 +32,13 @@ abstract class DialogScreen(context: CarContext) : GemScreen(context) {
 
         val headerAction = UIActionModel.createAction(context, headerAction)
 
-        val actionStrip = Util.getActionStrip(context, actionStripModelList)
-
         if (isLongTemplate) {
             val builder = LongMessageTemplate.Builder(message)
 
             builder.setTitle(title)
             headerAction?.let { builder.setHeaderAction(it) }
 
-            actionStrip?.let { builder.setActionStrip(it) }
+            Util.getActionStrip(context, actionStripModelList)?.let { builder.setActionStrip(it) }
             actionsList.forEach { model ->
                 UIActionModel.createAction(context, model)?.let { builder.addAction(it) }
             }
@@ -48,15 +47,18 @@ abstract class DialogScreen(context: CarContext) : GemScreen(context) {
         } else {
             val builder = MessageTemplate.Builder(message)
 
-            builder.setTitle(title)
-            headerAction?.let { builder.setHeaderAction(it) }
+            val headerBuilder = Header.Builder().setTitle(title)
+            headerAction?.let { headerBuilder.setStartHeaderAction(it) }
+            actionStripModelList.forEach { model ->
+                UIActionModel.createAction(context, model)?.let { headerBuilder.addEndHeaderAction(it) }
+            }
+            builder.setHeader(headerBuilder.build())
 
             if (!isLoading) {
                 icon?.let { builder.setIcon(it) }
             }
             builder.setLoading(isLoading)
 
-            actionStrip?.let { builder.setActionStrip(it) }
             actionsList.forEach { model ->
                 UIActionModel.createAction(context, model)?.let { builder.addAction(it) }
             }

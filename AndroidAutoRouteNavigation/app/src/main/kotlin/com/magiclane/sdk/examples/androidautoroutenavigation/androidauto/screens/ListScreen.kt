@@ -10,6 +10,7 @@
 package com.magiclane.sdk.examples.androidautoroutenavigation.androidauto.screens
 
 import androidx.car.app.CarContext
+import androidx.car.app.model.Header
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Metadata
@@ -36,8 +37,9 @@ abstract class ListScreen(context: CarContext) : GemScreen(context) {
 
         val headerAction = UIActionModel.createAction(context, headerAction)
 
-        builder.setTitle(title)
-        headerAction?.let { builder.setHeaderAction(it) }
+        val headerBuilder = Header.Builder().setTitle(title)
+        headerAction?.let { headerBuilder.setStartHeaderAction(it) }
+        builder.setHeader(headerBuilder.build())
 
         builder.setLoading(isLoading)
         if (!isLoading) {
